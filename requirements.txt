@@ -1,0 +1,16 @@
+# Keep pip's indirect torchvision/timm dependency from replacing the Conda
+# CUDA 12.4 build with the newest PyPI Torch/CUDA stack.
+torch==2.5.1
+torchvision==0.20.1
+nnunetv2==2.6.2
+TotalSegmentator==2.11.0
+streamlit==1.59.1
+plotly==6.9.0
+SimpleITK==2.5.5
+pydicom==3.0.2
+connected-components-3d==3.29.0
+pyvista==0.48.4
+vtk==9.6.2
+imageio==2.37.3
+imageio-ffmpeg==0.6.0
+pytest==9.1.1

@@ -216,3 +216,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ToothFairy3 demo runtime data and model artifacts
+.runtime/
+models/**/*.pth
+models/**/*.pt
+models/**/*.ckpt
+models/**/*.sha256
+uploads/
+outputs/
+*.nii
+*.nii.gz
+*.dcm
+*.mp4
+*.zip

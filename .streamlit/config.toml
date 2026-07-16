@@ -1,0 +1,14 @@
+[server]
+headless = true
+maxUploadSize = 2048
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#35B6A8"
+backgroundColor = "#0B1016"
+secondaryBackgroundColor = "#141D26"
+textColor = "#F3F6F8"

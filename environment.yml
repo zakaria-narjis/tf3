@@ -1,0 +1,16 @@
+name: tf3-demo
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pytorch=2.5.1
+  - torchvision=0.20.1
+  - pytorch-cuda=12.4
+  - ffmpeg
+  - libiconv
+  - packaging
+  - setuptools
+  - wheel
