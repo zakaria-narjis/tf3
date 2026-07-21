@@ -5,9 +5,6 @@ TotalSegmentator 2.11's released `teeth` model
 (`Dataset113_ToothFairy3`). No training dataset or user-supplied checkpoint is
 required.
 
-> **Research use only.** This software is not a medical device and its output
-> must not be used for diagnosis, treatment, or surgical planning.
-
 ## Model
 
 The released model is based on the 532-case ToothFairy3 dataset and provides
@@ -91,12 +88,3 @@ conda run -n tf3-demo python scripts/verify_runtime.py
 
 The runtime verifier checks CUDA, the released model contract and checksum,
 nnU-Net imports, headless VTK rendering, and H.264 encoding.
-
-## Privacy and licensing
-
-Uploads are processed in temporary directories and are not intentionally
-logged or retained. A public deployment still requires authentication,
-transport security, access control, and a privacy review.
-
-TotalSegmentator, nnU-Net, and other dependencies retain their respective
-licenses.
