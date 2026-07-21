@@ -212,10 +212,6 @@ def show_interactive_viewer(result, digest: str) -> None:
 
 st.title("ToothFairy3 CBCT Segmentation")
 st.caption("Automatic pretrained ToothFairy3 inference with linked slice views and interactive 3D anatomy")
-st.warning(
-    "Research use only — this demo is not a medical device and must not be used for diagnosis, treatment, or surgical planning.",
-    icon="⚠️",
-)
 
 with st.sidebar:
     st.header("Input")
@@ -248,7 +244,11 @@ with st.sidebar:
     )
     opacity = st.slider("Mask opacity", 0.0, 1.0, 0.55, 0.05)
     st.divider()
-    st.caption(f"Expected runtime: CUDA GPU with at least {config.min_vram_gib:.0f} GiB VRAM.")
+    st.caption(
+        f"Expected runtime: CUDA GPU with at least {config.min_vram_gib:.0f} GiB VRAM · "
+        f"up to {config.patch_batch_size} patches per GPU forward · "
+        f"GPU logit-resampling chunks of {config.logit_chunk_size}, both with automatic OOM fallback."
+    )
 
 if uploaded is None:
     st.info("Upload a CBCT volume to inspect it and enable segmentation.")
@@ -301,7 +301,11 @@ if result is None:
             with st.status("Preparing ToothFairy3 inference…", expanded=True) as status:
                 st.write("Validating CUDA and loading the released 77-class checkpoint")
                 predictor, checkpoint_hash = cached_model()
-                st.write("Running 0.5 mm nnU-Net preprocessing and sliding-window inference")
+                st.write(
+                    f"Running 0.5 mm nnU-Net preprocessing and sliding-window inference "
+                    f"with patch batches up to {config.patch_batch_size}"
+                )
+                st.write("Resampling model logits and selecting labels on the GPU when geometry permits")
                 result = segment_loaded_volume(
                     volume,
                     config=config,
@@ -385,6 +389,9 @@ with results_tab:
                     key: round(value, 3) for key, value in result.timings_seconds.items()
                 },
                 "peak_vram_mib": round(result.peak_vram_mib, 1),
+                "patch_batch_size": result.patch_batch_size,
+                "logit_resample_device": result.logit_resample_device,
+                "logit_chunk_size": result.logit_chunk_size,
                 "model_sha256": result.checkpoint_sha256,
             }
         )

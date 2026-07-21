@@ -1,10 +1,34 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _patch_batch_size_from_environment() -> int:
+    raw = os.environ.get("TF3_PATCH_BATCH_SIZE", "4")
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError("TF3_PATCH_BATCH_SIZE must be a positive integer") from exc
+    if value < 1:
+        raise ValueError("TF3_PATCH_BATCH_SIZE must be a positive integer")
+    return value
+
+
+def _logit_chunk_size_from_environment() -> int:
+    raw = os.environ.get("TF3_LOGIT_CHUNK_SIZE", "8")
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError("TF3_LOGIT_CHUNK_SIZE must be a positive integer") from exc
+    if value < 1:
+        raise ValueError("TF3_LOGIT_CHUNK_SIZE must be a positive integer")
+    return value
 
 
 @dataclass(frozen=True)
@@ -20,6 +44,8 @@ class DemoConfig:
     )
     min_vram_gib: float = 8.0
     recommended_vram_gib: float = 16.0
+    patch_batch_size: int = field(default_factory=_patch_batch_size_from_environment)
+    logit_chunk_size: int = field(default_factory=_logit_chunk_size_from_environment)
     max_archive_members: int = 5000
     max_uncompressed_bytes: int = 4 * 1024**3
     max_zip_compression_ratio: float = 200.0

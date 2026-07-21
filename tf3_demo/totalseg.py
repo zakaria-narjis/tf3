@@ -105,15 +105,17 @@ def build_totalseg_predictor(config: DemoConfig | None = None) -> tuple[Any, str
     model = validate_totalseg_model(config)
     try:
         import torch
-        from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
+        from .batched_nnunet import BatchedNNUNetPredictor
     except ImportError as exc:
         raise RuntimeError("nnU-Net 2.6.2 is required for ToothFairy3 inference") from exc
 
-    predictor = nnUNetPredictor(
+    predictor = BatchedNNUNetPredictor(
+        patch_batch_size=config.patch_batch_size,
+        logit_resample_chunk_size=config.logit_chunk_size,
         tile_step_size=0.5,
         use_gaussian=True,
         use_mirroring=False,
-        perform_everything_on_device=False,
+        perform_everything_on_device=True,
         device=torch.device("cuda", 0),
         verbose=False,
         verbose_preprocessing=False,

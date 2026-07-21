@@ -27,6 +27,33 @@ bash scripts/setup_env.sh
 bash scripts/run_demo.sh
 ```
 
+Sliding-window inference batches up to four patches per network forward by
+default while preserving nnU-Net's original Gaussian overlap accumulation.
+If a CUDA allocation fails, the same volume is restarted automatically with
+batch 2 and then batch 1. Override the maximum before starting the server:
+
+```bash
+TF3_PATCH_BATCH_SIZE=2 bash scripts/run_demo.sh
+```
+
+Any positive integer is accepted. The effective batch is capped by the number
+of patches in the volume, and overly large values can be slower or exhaust
+VRAM before the automatic fallback retries. Compare the inference timing and
+actual batch reported under **Run details**. Patch batching does not change the
+0.5 tile step or model input.
+
+The final 78-channel resample-before-argmax conversion runs on CUDA in chunks
+of eight channels by default, avoiding nnU-Net's slow per-channel CPU resize.
+Set another positive chunk size with:
+
+```bash
+TF3_LOGIT_CHUNK_SIZE=16 bash scripts/run_demo.sh
+```
+
+Chunking changes peak memory, not the interpolation or argmax order. CUDA OOM
+reduces the chunk automatically. Anisotropic cases that require nnU-Net's
+separate-axis interpolation use the original CPU converter for correctness.
+
 `setup_env.sh` installs TotalSegmentator 2.11.0 and downloads the released
 checkpoint to the ignored `.runtime/totalsegmentator/` folder. To download or
 validate only the model:

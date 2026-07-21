@@ -38,3 +38,6 @@ def test_mocked_pipeline_preserves_geometry_and_exports_nifti() -> None:
     assert result.mask_nifti_bytes[:2] == b"\x1f\x8b"
     assert b"Lower jawbone" in label_legend_csv(result.labels)
     assert result.peak_vram_mib >= 0
+    assert result.patch_batch_size == 1
+    assert result.logit_resample_device == "cpu"
+    assert result.logit_chunk_size == 0

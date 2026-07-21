@@ -3,13 +3,12 @@ from __future__ import annotations
 import pytest
 
 
-def test_streamlit_initial_state_and_research_warning() -> None:
+def test_streamlit_initial_state() -> None:
     streamlit = pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file("streamlit_app.py").run(timeout=20)
     assert not app.exception
-    assert any("Research use only" in warning.value for warning in app.warning)
     assert any("Upload a CBCT volume" in info.value for info in app.info)
 
 

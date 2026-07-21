@@ -80,6 +80,13 @@ def check_cuda(config: DemoConfig, allow_unavailable: bool) -> bool:
     if output.shape != (1, 2, 4, 4, 4) or not torch.isfinite(output).all():
         raise RuntimeError("PyTorch CUDA smoke test returned an invalid tensor")
     print("[ok] PyTorch CUDA convolution")
+    from tf3_demo.gpu_resample import chunked_trilinear_argmax
+
+    logits = torch.randn(5, 2, 3, 4, device="cuda", dtype=torch.float16)
+    segmentation = chunked_trilinear_argmax(logits, (4, 6, 8), chunk_size=2)
+    if segmentation.shape != (4, 6, 8) or segmentation.device.type != "cuda":
+        raise RuntimeError("CUDA logit-resampling smoke test returned an invalid segmentation")
+    print("[ok] CUDA chunked logit resampling")
     return True
 
 

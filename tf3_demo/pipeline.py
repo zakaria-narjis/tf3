@@ -39,6 +39,9 @@ class SegmentationResult:
     labels: list[LabelStatistics]
     timings_seconds: dict[str, float]
     peak_vram_mib: float
+    patch_batch_size: int
+    logit_resample_device: str
+    logit_chunk_size: int
     checkpoint_sha256: str
 
 
@@ -62,6 +65,8 @@ def label_legend_csv(labels: list[LabelStatistics]) -> bytes:
 def _cached_predictor(
     totalseg_model_dir: str,
     min_vram_gib: float,
+    patch_batch_size: int,
+    logit_chunk_size: int,
 ) -> tuple[Any, str]:
     from dataclasses import replace
 
@@ -70,6 +75,8 @@ def _cached_predictor(
         base,
         totalseg_model_dir=base.totalseg_model_dir.__class__(totalseg_model_dir),
         min_vram_gib=min_vram_gib,
+        patch_batch_size=patch_batch_size,
+        logit_chunk_size=logit_chunk_size,
     )
     from .totalseg import build_totalseg_predictor
 
@@ -81,6 +88,8 @@ def get_cached_predictor(config: DemoConfig | None = None) -> tuple[Any, str]:
     return _cached_predictor(
         str(config.totalseg_model_dir),
         config.min_vram_gib,
+        config.patch_batch_size,
+        config.logit_chunk_size,
     )
 
 
@@ -128,6 +137,8 @@ def segment_loaded_volume(
     started = time.perf_counter()
     internal_prediction = predict_sitk_image(predictor, volume.model_image)
     timings["inference"] = time.perf_counter() - started
+    for stage, seconds in getattr(predictor, "last_stage_timings", {}).items():
+        timings[f"nnunet_{stage}"] = float(seconds)
 
     started = time.perf_counter()
     challenge_prediction = remap_totalseg_to_challenge(internal_prediction)
@@ -158,6 +169,9 @@ def segment_loaded_volume(
         labels=labels,
         timings_seconds=timings,
         peak_vram_mib=peak_vram,
+        patch_batch_size=int(getattr(predictor, "last_patch_batch_size", 1)),
+        logit_resample_device=str(getattr(predictor, "last_logit_resample_device", "cpu")),
+        logit_chunk_size=int(getattr(predictor, "last_logit_chunk_size", 0)),
         checkpoint_sha256=checkpoint_sha256,
     )
 
