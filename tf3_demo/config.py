@@ -31,6 +31,15 @@ def _logit_chunk_size_from_environment() -> int:
     return value
 
 
+def _sample_images_dir_from_environment() -> Path:
+    return Path(
+        os.environ.get(
+            "TF3_SAMPLE_IMAGES_DIR",
+            "/scratch/narjis/ToothFairy3/imagesTr",
+        )
+    ).expanduser()
+
+
 @dataclass(frozen=True)
 class DemoConfig:
     """Runtime settings shared by the command-line helpers and Streamlit app."""
@@ -46,6 +55,7 @@ class DemoConfig:
     recommended_vram_gib: float = 16.0
     patch_batch_size: int = field(default_factory=_patch_batch_size_from_environment)
     logit_chunk_size: int = field(default_factory=_logit_chunk_size_from_environment)
+    sample_images_dir: Path = field(default_factory=_sample_images_dir_from_environment)
     max_archive_members: int = 5000
     max_uncompressed_bytes: int = 4 * 1024**3
     max_zip_compression_ratio: float = 200.0

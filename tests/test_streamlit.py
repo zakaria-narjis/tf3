@@ -9,7 +9,14 @@ def test_streamlit_initial_state() -> None:
 
     app = AppTest.from_file("streamlit_app.py").run(timeout=20)
     assert not app.exception
-    assert any("Upload a CBCT volume" in info.value for info in app.info)
+    if app.radio[0].value == "Built-in sample":
+        sample_picker = next(
+            box for box in app.sidebar.selectbox if box.label == "Full-volume example"
+        )
+        assert sample_picker.value.startswith("F-009")
+        assert any(metric.label == "Input" for metric in app.metric)
+    else:
+        assert any("upload a CBCT volume" in info.value for info in app.info)
 
 
 def test_actionable_error_messages() -> None:

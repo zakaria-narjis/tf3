@@ -61,8 +61,15 @@ conda run -n tf3-demo python scripts/download_totalseg_model.py
 
 The app opens at `http://localhost:8501` by default. It accepts:
 
+- one of three broad-field ToothFairy3 `F` examples read directly from
+  `/scratch/narjis/ToothFairy3/imagesTr`;
 - one `.nii` or `.nii.gz` scalar 3D CBCT volume; or
 - one `.zip` containing exactly one DICOM image series.
+
+The default built-in case is `ToothFairy3F_009`, selected for its broad
+anatomical coverage. Set `TF3_SAMPLE_IMAGES_DIR` before launching the app if
+the ToothFairy3 `imagesTr` directory is mounted elsewhere. If no configured
+sample is available, the app falls back to upload-only mode.
 
 Use original CT/CBCT intensities rather than a screenshot, mesh, or normalized
 display export. The result is a geometry-preserving NIfTI label mask, label

@@ -12,6 +12,7 @@ from tf3_demo.io import (
     VolumeInputError,
     _find_single_dicom_series,
     image_array_zyx,
+    load_nifti_volume,
     load_uploaded_volume,
     output_filenames,
     reorient_to_ras,
@@ -88,6 +89,19 @@ def test_nifti_load_ras_and_inverse_geometry() -> None:
     assert restored.GetOrigin() == original_mask.GetOrigin()
     assert restored.GetDirection() == original_mask.GetDirection()
     np.testing.assert_array_equal(image_array_zyx(restored), image_array_zyx(original_mask))
+
+
+def test_server_side_nifti_sample_loads_without_byte_copy(tmp_path: Path) -> None:
+    sitk = pytest.importorskip("SimpleITK")
+    image = sitk.GetImageFromArray(np.zeros((8, 9, 10), dtype=np.int16))
+    path = tmp_path / "ToothFairy3F_009_0000.nii.gz"
+    sitk.WriteImage(image, str(path))
+
+    loaded = load_nifti_volume(path)
+
+    assert loaded.case_id == "ToothFairy3F_009_0000"
+    assert loaded.metadata.source_format == "Built-in NIfTI"
+    assert loaded.metadata.size_xyz == (10, 9, 8)
 
 
 def test_multiple_dicom_series_are_rejected(tmp_path: Path) -> None:

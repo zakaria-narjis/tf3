@@ -204,6 +204,14 @@ def _read_nifti(filename: str, data: bytes) -> object:
             raise VolumeInputError("The uploaded NIfTI file could not be read") from exc
 
 
+def _read_nifti_path(path: Path) -> object:
+    sitk = _sitk()
+    try:
+        return sitk.ReadImage(str(path))
+    except (OSError, RuntimeError) as exc:
+        raise VolumeInputError("The built-in NIfTI sample could not be read") from exc
+
+
 def _direction_orientation(image: object) -> str:
     sitk = _sitk()
     try:
@@ -332,6 +340,15 @@ def load_uploaded_volume(
     else:
         raise VolumeInputError("Supported uploads are .nii, .nii.gz, and a ZIP containing one DICOM series")
 
+    return _loaded_volume(filename, image, source_format, config)
+
+
+def _loaded_volume(
+    filename: str,
+    image: object,
+    source_format: str,
+    config: DemoConfig,
+) -> LoadedVolume:
     metadata, warnings = _validate_and_describe(image, source_format, config)
     model_image = reorient_to_ras(image)
     return LoadedVolume(
@@ -341,6 +358,22 @@ def load_uploaded_volume(
         metadata=metadata,
         warnings=warnings,
     )
+
+
+def load_nifti_volume(
+    path: Path,
+    config: DemoConfig | None = None,
+) -> LoadedVolume:
+    """Load a trusted, server-side NIfTI volume without copying it into memory first."""
+
+    config = DemoConfig() if config is None else config
+    path = Path(path)
+    if not path.name.lower().endswith((".nii", ".nii.gz")):
+        raise VolumeInputError("Built-in samples must be .nii or .nii.gz files")
+    if not path.is_file():
+        raise VolumeInputError("The selected built-in sample is unavailable")
+    image = _read_nifti_path(path)
+    return _loaded_volume(path.name, image, "Built-in NIfTI", config)
 
 
 def image_to_nifti_bytes(image: object) -> bytes:

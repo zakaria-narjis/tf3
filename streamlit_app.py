@@ -6,7 +6,13 @@ import numpy as np
 import streamlit as st
 
 from tf3_demo.config import DemoConfig
-from tf3_demo.io import VolumeInputError, image_array_zyx, load_uploaded_volume, output_filenames
+from tf3_demo.io import (
+    VolumeInputError,
+    image_array_zyx,
+    load_nifti_volume,
+    load_uploaded_volume,
+    output_filenames,
+)
 from tf3_demo.pipeline import (
     friendly_error_message,
     get_cached_predictor,
@@ -35,6 +41,21 @@ st.set_page_config(
 config = DemoConfig()
 config.ensure_runtime_dirs()
 
+BUILT_IN_SAMPLES = (
+    (
+        "F-009 · broad anatomy",
+        "ToothFairy3F_009_0000.nii.gz",
+    ),
+    (
+        "F-020 · crowns and implant",
+        "ToothFairy3F_020_0000.nii.gz",
+    ),
+    (
+        "F-004 · bridge and wisdom teeth",
+        "ToothFairy3F_004_0000.nii.gz",
+    ),
+)
+
 st.markdown(
     """
     <style>
@@ -59,6 +80,12 @@ def cached_model():
 
 def upload_digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def sample_digest(path) -> str:
+    stat = path.stat()
+    identity = f"{path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}"
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 def show_slice_explorer(volume, result, opacity: float, key_prefix: str) -> None:
@@ -237,11 +264,33 @@ with st.sidebar:
                 st.success(f"CUDA ready: {gpu.name} ({vram_gib:.1f} GiB)")
     except Exception as exc:
         st.error(f"CUDA runtime could not be inspected: {exc}")
-    uploaded = st.file_uploader(
-        "CBCT volume",
-        type=["nii", "gz", "zip"],
-        help="Upload one .nii/.nii.gz volume or a ZIP containing exactly one DICOM series.",
+    available_samples = {
+        label: config.sample_images_dir / filename
+        for label, filename in BUILT_IN_SAMPLES
+        if (config.sample_images_dir / filename).is_file()
+    }
+    source_options = ("Built-in sample", "Upload") if available_samples else ("Upload",)
+    input_source = st.radio(
+        "Volume source",
+        source_options,
+        horizontal=True,
+        help="The built-in examples are broad-field ToothFairy3 F cases.",
     )
+    selected_sample = None
+    uploaded = None
+    if input_source == "Built-in sample":
+        sample_label = st.selectbox("Full-volume example", tuple(available_samples))
+        selected_sample = available_samples[sample_label]
+        st.caption(
+            "F cases have the dataset's broader field of view and complete upper-tooth "
+            "segmentations. The app still runs a fresh prediction."
+        )
+    else:
+        uploaded = st.file_uploader(
+            "CBCT volume",
+            type=["nii", "gz", "zip"],
+            help="Upload one .nii/.nii.gz volume or a ZIP containing exactly one DICOM series.",
+        )
     opacity = st.slider("Mask opacity", 0.0, 1.0, 0.55, 0.05)
     st.divider()
     st.caption(
@@ -250,13 +299,16 @@ with st.sidebar:
         f"GPU logit-resampling chunks of {config.logit_chunk_size}, both with automatic OOM fallback."
     )
 
-if uploaded is None:
-    st.info("Upload a CBCT volume to inspect it and enable segmentation.")
+if selected_sample is not None:
+    digest = sample_digest(selected_sample)
+elif uploaded is not None:
+    raw_upload = uploaded.getvalue()
+    digest = upload_digest(raw_upload)
+else:
+    st.info("Select a built-in sample or upload a CBCT volume to inspect it and enable segmentation.")
     st.stop()
 
-raw_upload = uploaded.getvalue()
-digest = upload_digest(raw_upload)
-if st.session_state.get("upload_digest") != digest:
+if st.session_state.get("input_digest") != digest:
     for state_key in (
         "segmentation_result",
         "interactive_surfaces",
@@ -265,12 +317,15 @@ if st.session_state.get("upload_digest") != digest:
         st.session_state.pop(state_key, None)
     try:
         with st.spinner("Reading and validating CBCT volume…"):
-            st.session_state["loaded_volume"] = load_uploaded_volume(
-                uploaded.name,
-                raw_upload,
-                config,
-            )
-        st.session_state["upload_digest"] = digest
+            if selected_sample is not None:
+                st.session_state["loaded_volume"] = load_nifti_volume(selected_sample, config)
+            else:
+                st.session_state["loaded_volume"] = load_uploaded_volume(
+                    uploaded.name,
+                    raw_upload,
+                    config,
+                )
+        st.session_state["input_digest"] = digest
     except (VolumeInputError, RuntimeError) as exc:
         st.error(str(exc))
         st.stop()
