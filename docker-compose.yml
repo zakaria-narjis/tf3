@@ -1,0 +1,70 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${TF3_API_PORT:-8000}:8000"
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      SHARED_DATA_DIR: /data
+      TF3_SAMPLE_IMAGES_DIR: /samples
+    volumes:
+      - tf3-shared-data:/data
+      - ${TF3_SAMPLE_IMAGES_DIR:-/scratch/narjis/ToothFairy3/imagesTr}:/samples:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      SHARED_DATA_DIR: /data
+      TF3_PATCH_BATCH_SIZE: ${TF3_PATCH_BATCH_SIZE:-4}
+      TF3_LOGIT_CHUNK_SIZE: ${TF3_LOGIT_CHUNK_SIZE:-8}
+    volumes:
+      - tf3-shared-data:/data
+      - ./.runtime:/app/.runtime
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${TF3_FRONTEND_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  tf3-shared-data:

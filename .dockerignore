@@ -1,0 +1,17 @@
+.git
+.gitignore
+.pytest_cache
+.runtime
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+frontend/node_modules
+frontend/dist
+*.nii
+*.nii.gz
+*.mp4
+*.zip
+*.dcm
+uploads/
+outputs/

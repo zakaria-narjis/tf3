@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import time
+from typing import Any
 
 import torch
 from torch._dynamo import OptimizedModule
@@ -30,6 +31,7 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
         *args,
         patch_batch_size: int = 1,
         logit_resample_chunk_size: int = 8,
+        phase_callback: Callable[[str, str, str, dict[str, Any] | None], None] | None = None,
         **kwargs,
     ) -> None:
         if isinstance(patch_batch_size, bool) or not isinstance(patch_batch_size, int):
@@ -45,10 +47,21 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
         super().__init__(*args, **kwargs)
         self.patch_batch_size = patch_batch_size
         self.logit_resample_chunk_size = logit_resample_chunk_size
+        self.phase_callback = phase_callback
         self.last_patch_batch_size = 1
         self.last_logit_chunk_size = 0
         self.last_logit_resample_device = "not-run"
         self.last_stage_timings: dict[str, float] = {}
+
+    def _emit_phase(
+        self,
+        phase: str,
+        status: str,
+        message: str,
+        meta: dict[str, Any] | None = None,
+    ) -> None:
+        if self.phase_callback is not None:
+            self.phase_callback(phase, status, message, meta)
 
     @staticmethod
     def _is_out_of_memory(error: RuntimeError) -> bool:
@@ -96,8 +109,10 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
             else:
                 gaussian = 1
 
+            total_batches = max(1, (len(slicers) + batch_size - 1) // batch_size)
+            report_every = 1 if total_batches <= 12 else max(1, total_batches // 10)
             with tqdm(total=len(slicers), disable=not self.allow_tqdm) as progress:
-                for start in range(0, len(slicers), batch_size):
+                for batch_index, start in enumerate(range(0, len(slicers), batch_size), start=1):
                     batch_slicers = slicers[start : start + batch_size]
                     patches = torch.stack([data[slicer] for slicer in batch_slicers], dim=0)
                     patches = patches.to(
@@ -116,6 +131,21 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
                         predicted_logits[slicer] += prediction
                         n_predictions[slicer[1:]] += gaussian
                     progress.update(len(batch_slicers))
+                    done_patches = min(len(slicers), start + len(batch_slicers))
+                    if batch_index == 1 or batch_index == total_batches or batch_index % report_every == 0:
+                        self._emit_phase(
+                            "inference",
+                            "running",
+                            f"Sliding-window batch {batch_index}/{total_batches} "
+                            f"({done_patches}/{len(slicers)} patches, batch_size={batch_size})",
+                            {
+                                "batch": batch_index,
+                                "total_batches": total_batches,
+                                "patches_done": done_patches,
+                                "patches_total": len(slicers),
+                                "batch_size": batch_size,
+                            },
+                        )
 
             torch.div(predicted_logits, n_predictions, out=predicted_logits)
             if torch.any(torch.isinf(predicted_logits)):
@@ -153,6 +183,12 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
                 print(
                     f"CUDA out of memory with patch batch {batch_size}; "
                     f"retrying with a smaller batch."
+                )
+                self._emit_phase(
+                    "inference",
+                    "running",
+                    f"CUDA out of memory with patch batch {batch_size}; retrying with a smaller batch.",
+                    {"level": "warn"},
                 )
         raise RuntimeError("No patch batch size could complete sliding-window inference")
 
@@ -195,6 +231,11 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
     ):
         """Predict one array and use GPU resample-before-argmax when compatible."""
 
+        self._emit_phase(
+            "preprocessing",
+            "running",
+            "Running 0.5 mm nnU-Net resampling and intensity normalization",
+        )
         started = time.perf_counter()
         adapter = PreprocessAdapterFromNpy(
             [input_image],
@@ -209,7 +250,18 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
         )
         preprocessed = next(adapter)
         preprocessing_seconds = time.perf_counter() - started
+        self._emit_phase(
+            "preprocessing",
+            "completed",
+            f"Preprocessing completed in {preprocessing_seconds:.2f}s",
+            {"duration_seconds": preprocessing_seconds},
+        )
 
+        self._emit_phase(
+            "inference",
+            "running",
+            f"Starting 3D sliding-window inference (up to {self.patch_batch_size} patches/forward)",
+        )
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
         started = time.perf_counter()
@@ -217,7 +269,22 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
         if predicted_logits.device.type == "cuda":
             torch.cuda.synchronize(predicted_logits.device)
         prediction_seconds = time.perf_counter() - started
+        self._emit_phase(
+            "inference",
+            "completed",
+            f"3D sliding-window inference completed in {prediction_seconds:.2f}s "
+            f"(effective batch_size={self.last_patch_batch_size})",
+            {
+                "duration_seconds": prediction_seconds,
+                "patch_batch_size": self.last_patch_batch_size,
+            },
+        )
 
+        self._emit_phase(
+            "postprocessing",
+            "running",
+            f"Resampling 78-channel logits on GPU (chunk size {self.logit_resample_chunk_size})",
+        )
         started = time.perf_counter()
         self.last_logit_chunk_size = 0
         self.last_logit_resample_device = "cpu"
@@ -260,6 +327,12 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
                 self.last_logit_resample_device = "cuda"
             except GPUResamplingUnavailable as error:
                 print(f"GPU logit resampling unavailable ({error}); using nnU-Net CPU conversion.")
+                self._emit_phase(
+                    "postprocessing",
+                    "running",
+                    f"GPU logit resampling unavailable ({error}); using CPU conversion.",
+                    {"level": "warn"},
+                )
                 result = convert_predicted_logits_to_segmentation_with_correct_shape(
                     predicted_logits.cpu(),
                     self.plans_manager,
@@ -269,6 +342,17 @@ class BatchedNNUNetPredictor(nnUNetPredictor):
                     return_probabilities=False,
                 )
         conversion_seconds = time.perf_counter() - started
+        self._emit_phase(
+            "postprocessing",
+            "running",
+            f"Logit resampling & argmax finished in {conversion_seconds:.2f}s "
+            f"on {self.last_logit_resample_device} (chunk={self.last_logit_chunk_size})",
+            {
+                "logit_seconds": conversion_seconds,
+                "logit_resample_device": self.last_logit_resample_device,
+                "logit_chunk_size": self.last_logit_chunk_size,
+            },
+        )
         self.last_stage_timings = {
             "preprocessing": preprocessing_seconds,
             "sliding_window": prediction_seconds,

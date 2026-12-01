@@ -1,0 +1,9 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+redis==5.2.1
+pydantic==2.10.4
+numpy==1.26.4
+SimpleITK==2.5.5
+pydicom==3.0.2
+Pillow==11.1.0

@@ -230,3 +230,7 @@ outputs/
 *.dcm
 *.mp4
 *.zip
+
+# Frontend Node / Vite build artifacts
+node_modules/
+frontend/dist/

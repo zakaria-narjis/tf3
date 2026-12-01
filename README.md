@@ -17,7 +17,26 @@ The official model and label list are documented by
 221 MB checkpoint archive is published in its
 [GitHub releases](https://github.com/wasserth/TotalSegmentator/releases).
 
-## Setup and run
+## Web Platform (Docker Compose)
+
+The redesigned multi-service web platform separates the CPU API, CUDA GPU worker, Redis queue/event bus, and Apple-inspired React + Three.js frontend into independent containers:
+
+- **`api/`** (`api/Dockerfile`): Lightweight CPU-only FastAPI backend handling uploads, built-in samples, radiological 2D MPR slice rendering, SSE event streaming, and downloads.
+- **`worker/`** (`worker/Dockerfile`): Dedicated CUDA 12.4 GPU worker running TotalSegmentator ToothFairy3 inference, 3D surface extraction, and H.264 turntable rendering.
+- **`frontend/`** (`frontend/Dockerfile`): React + TypeScript + Three.js web interface served by Nginx with `/api` proxying, collapsible task sidebar, live phase progress rectangles, interactive 3D anatomy & MPR viewers, and a minimizable real-time log console.
+
+Start the full stack:
+
+```bash
+docker compose up --build
+```
+
+- Web UI: `http://localhost:3000` (override with `TF3_FRONTEND_PORT`)
+- API: `http://localhost:8000` (override with `TF3_API_PORT`)
+
+Ensure the released ToothFairy3 checkpoint is downloaded to `.runtime/totalsegmentator/` first (`conda run -n tf3-demo python scripts/download_totalseg_model.py`).
+
+## Setup and run (Legacy Streamlit Demo)
 
 ```bash
 bash scripts/setup_env.sh

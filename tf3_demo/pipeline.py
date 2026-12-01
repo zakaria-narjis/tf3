@@ -4,6 +4,7 @@ import gc
 import csv
 import io
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -120,10 +121,28 @@ def segment_loaded_volume(
     predictor: Any | None = None,
     checkpoint_sha256: str | None = None,
     render_video: bool = True,
+    progress_callback: Callable[[str, str, str, dict[str, Any] | None], None] | None = None,
 ) -> SegmentationResult:
+    def _emit(
+        phase: str,
+        status: str,
+        message: str,
+        meta: dict[str, Any] | None = None,
+    ) -> None:
+        if progress_callback is not None:
+            progress_callback(phase, status, message, meta)
+
     config = DemoConfig() if config is None else config
     if predictor is None:
+        _emit("model_loading", "running", "Validating CUDA runtime and loading 77-class checkpoint")
+        model_started = time.perf_counter()
         predictor, checkpoint_sha256 = get_cached_predictor(config)
+        _emit(
+            "model_loading",
+            "completed",
+            f"ToothFairy3 checkpoint ready ({checkpoint_sha256[:12]}…)",
+            {"duration_seconds": time.perf_counter() - model_started},
+        )
     checkpoint_sha256 = checkpoint_sha256 or "injected-test-predictor"
 
     import torch
@@ -134,26 +153,64 @@ def segment_loaded_volume(
     cuda_available = torch.cuda.is_available()
     if cuda_available:
         torch.cuda.reset_peak_memory_stats()
-    started = time.perf_counter()
-    internal_prediction = predict_sitk_image(predictor, volume.model_image)
-    timings["inference"] = time.perf_counter() - started
-    for stage, seconds in getattr(predictor, "last_stage_timings", {}).items():
-        timings[f"nnunet_{stage}"] = float(seconds)
 
+    has_phase_callback = hasattr(predictor, "phase_callback")
+    previous_callback = getattr(predictor, "phase_callback", None) if has_phase_callback else None
+    if has_phase_callback:
+        predictor.phase_callback = progress_callback
+    try:
+        started = time.perf_counter()
+        if not has_phase_callback:
+            _emit("preprocessing", "completed", "Predictor does not expose separate preprocessing stage")
+            _emit("inference", "running", "Running segmentation inference")
+        internal_prediction = predict_sitk_image(predictor, volume.model_image)
+        timings["inference"] = time.perf_counter() - started
+        if not has_phase_callback:
+            _emit(
+                "inference",
+                "completed",
+                f"Inference finished in {timings['inference']:.2f}s",
+                {"duration_seconds": timings["inference"]},
+            )
+        for stage, seconds in getattr(predictor, "last_stage_timings", {}).items():
+            timings[f"nnunet_{stage}"] = float(seconds)
+    finally:
+        if has_phase_callback:
+            predictor.phase_callback = previous_callback
+
+    _emit(
+        "postprocessing",
+        "running",
+        "Remapping 77 challenge labels, restoring original voxel geometry, and encoding NIfTI",
+    )
     started = time.perf_counter()
     challenge_prediction = remap_totalseg_to_challenge(internal_prediction)
     mask_ras = segmentation_image_from_array(challenge_prediction, volume.model_image)
     mask_original = restore_mask_to_original(mask_ras, volume.original_image)
     mask_bytes = image_to_nifti_bytes(mask_original)
     timings["label_remap_and_export"] = time.perf_counter() - started
+    post_total = timings.get("nnunet_logit_resampling_and_argmax", 0.0) + timings["label_remap_and_export"]
+    _emit(
+        "postprocessing",
+        "completed",
+        f"Postprocessing & NIfTI export completed in {post_total:.2f}s",
+        {"duration_seconds": post_total},
+    )
 
     video = b""
     if render_video:
         from .render import render_turntable
 
+        _emit("reconstruction", "running", "Rendering 3D H.264 turntable video")
         started = time.perf_counter()
         video = render_turntable(mask_ras, config)
         timings["render"] = time.perf_counter() - started
+        _emit(
+            "reconstruction",
+            "completed",
+            f"3D turntable video rendered in {timings['render']:.2f}s",
+            {"duration_seconds": timings["render"]},
+        )
 
     peak_vram = float(torch.cuda.max_memory_allocated() / 1024**2) if cuda_available else 0.0
     labels = _label_statistics(mask_original)
